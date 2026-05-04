@@ -1,0 +1,609 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistem Penilaian Wawancara PPDB</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Animasi naik turun untuk logo */
+        @keyframes float {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-10px); }
+        }
+        .animate-float {
+            animation: float 3s ease-in-out infinite;
+        }
+        
+        /* Filter untuk membuat logo menjadi putih */
+        .logo-white {
+            filter: brightness(0) invert(1);
+        }
+
+        @media print {
+            .no-print { display: none; }
+            .print-only { display: block !important; }
+            body { background: white; }
+            .card { border: 1px solid #ddd; box-shadow: none; }
+        }
+        .print-only { display: none; }
+        
+        /* Overlay UI */
+        #loadingOverlay, #draftModal, #confirmModal {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.7);
+            z-index: 100;
+            justify-content: center;
+            align-items: center;
+            backdrop-filter: blur(4px);
+        }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen font-sans text-gray-800">
+
+    <!-- Overlay Loading -->
+    <div id="loadingOverlay">
+        <div class="bg-white text-blue-900 p-8 rounded-2xl shadow-2xl flex flex-col items-center max-w-sm text-center border-t-8 border-blue-900">
+            <div class="w-12 h-12 border-4 border-blue-900 border-t-transparent rounded-full animate-spin mb-4"></div>
+            <h3 class="text-xl font-bold mb-2">Sinkronisasi Cloud</h3>
+            <p class="text-gray-600 text-sm">Sedang mencatat data kriteria lengkap ke Spreadsheet dan Google Drive...</p>
+        </div>
+    </div>
+
+    <!-- Modal Daftar Draf -->
+    <div id="draftModal">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[80vh] overflow-hidden flex flex-col">
+            <div class="p-6 border-b flex justify-between items-center bg-blue-900 text-white">
+                <h3 class="text-xl font-bold">Daftar Draf Tersimpan</h3>
+                <button onclick="closeDraftModal()" class="text-white hover:text-gray-300">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+                </button>
+            </div>
+            <div id="draftList" class="p-6 overflow-y-auto flex-grow space-y-4"></div>
+            <div class="p-4 border-t bg-gray-50 text-right">
+                <button onclick="closeDraftModal()" class="px-6 py-2 bg-gray-300 rounded-lg font-bold">Tutup</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Konfirmasi Reset -->
+    <div id="confirmModal">
+        <div class="bg-white rounded-2xl shadow-2xl p-8 max-w-md w-full text-center">
+            <div class="w-16 h-16 bg-red-100 text-red-600 rounded-full flex items-center justify-center mx-auto mb-4">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-10 w-10" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+            </div>
+            <h3 class="text-2xl font-bold text-gray-900 mb-2">Hapus Penilaian?</h3>
+            <p class="text-gray-600 mb-6">Semua data yang telah diisi akan dikosongkan. Tindakan ini tidak dapat dibatalkan.</p>
+            <div class="flex gap-4">
+                <button onclick="closeConfirmModal()" class="flex-1 px-6 py-3 bg-gray-200 hover:bg-gray-300 rounded-xl font-bold text-gray-700 transition-colors">Batal</button>
+                <button onclick="executeReset()" class="flex-1 px-6 py-3 bg-red-600 hover:bg-red-700 rounded-xl font-bold text-white transition-colors shadow-lg shadow-red-200">Ya, Hapus</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="max-w-5xl mx-auto py-8 px-4">
+        <!-- Header Berwarna Biru dengan Logo Floating Putih di Kiri -->
+        <header class="mb-8 bg-blue-900 text-white p-8 rounded-2xl shadow-xl border-b-8 border-blue-700 relative overflow-hidden flex flex-col md:flex-row items-center gap-6">
+            <!-- Logo Institusi -->
+            <img src="https://smartcap.or.id/assets/logo.png" 
+                 alt="Logo SmartCAP" 
+                 class="h-20 md:h-24 w-auto logo-white animate-float no-print"
+                 onerror="this.style.display='none'">
+            
+            <div class="text-center md:text-left flex-grow">
+                <h1 class="text-3xl md:text-4xl font-black uppercase tracking-tight">Formulir Penilaian Wawancara PPDB</h1>
+                <p class="text-blue-200 mt-2 text-lg font-medium">Sekolah Yayasan Cahaya Anak Papua</p>
+            </div>
+        </header>
+
+        <!-- Informasi Calon Siswa & Folder Link -->
+        <section class="bg-white p-6 rounded-xl shadow-sm mb-8 no-print border border-gray-200">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div>
+                    <label class="block text-sm font-bold text-gray-700 mb-2 uppercase tracking-wide">Nama Calon Siswa</label>
+                    <input type="text" id="studentName" placeholder="Masukkan nama lengkap" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none transition-all">
+                </div>
+                <div>
+                    <label class="block text-sm font-bold text-gray-700 mb-2 uppercase tracking-wide">Nama Pewawancara</label>
+                    <input type="text" id="interviewerName" placeholder="Masukkan nama pewawancara" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none transition-all">
+                </div>
+            </div>
+            
+            <div class="mt-6 pt-6 border-t border-gray-100 flex flex-col md:flex-row justify-between items-center gap-4">
+                <p class="text-sm text-gray-500 italic">Gunakan tombol di samping untuk mengakses folder dokumen fisik/berkas calon siswa.</p>
+                <button onclick="openDriveFolder()" class="w-full md:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 bg-blue-100 text-blue-900 rounded-xl font-bold hover:bg-blue-200 transition-all border border-blue-200">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                        <path d="M2 6a2 2 0 012-2h5l2 2h5a2 2 0 012 2v6a2 2 0 01-2 2H4a2 2 0 01-2-2V6z" />
+                    </svg>
+                    Buka Folder Berkas Pendukung
+                </button>
+            </div>
+        </section>
+
+        <!-- Main Content (Tabs) -->
+        <div class="mb-6 flex space-x-2 no-print">
+            <button onclick="switchTab('parent')" id="btnTabParent" class="flex-1 py-4 px-4 rounded-xl font-bold transition-all bg-blue-900 text-white shadow-lg">A. Penilaian Orang Tua</button>
+            <button onclick="switchTab('student')" id="btnTabStudent" class="flex-1 py-4 px-4 rounded-xl font-bold transition-all bg-white text-blue-900 border-2 border-blue-900 hover:bg-blue-50">B. Penilaian Calon Siswa</button>
+        </div>
+
+        <form id="ppdbForm">
+            <!-- SEKSI A: ORANG TUA -->
+            <div id="sectionParent" class="space-y-6">
+                <div class="bg-blue-50 p-4 rounded-lg border-l-4 border-blue-900 mb-4">
+                    <h2 class="text-xl font-black text-blue-900 uppercase">A. ASPEK & KRITERIA PENILAIAN ORANG TUA</h2>
+                </div>
+
+                <!-- Kriteria Ortu 1 -->
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100 hover:border-blue-400 transition-colors">
+                    <div class="flex justify-between items-start mb-4">
+                        <h3 class="text-lg font-bold text-gray-800">1. Komitmen Pendidikan Anak (Bobot: 30%)</h3>
+                        <span class="bg-blue-900 text-white text-xs font-bold px-3 py-1 rounded-full">30%</span>
+                    </div>
+                    <ul class="text-sm text-gray-600 mb-4 space-y-1 list-disc ml-5">
+                        <li>Kesediaan menyekolahkan anak hingga selesai jenjang SMK di yayasan.</li>
+                        <li>Komitmen tidak menarik anak di tengah jalan (kecuali alasan sangat mendesak).</li>
+                        <li>Kesediaan mengikuti sistem pembinaan jangka panjang (akademik & karakter).</li>
+                        <li>Harapan pendidikan anak selaras dengan program yayasan.</li>
+                    </ul>
+                    <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+                        <label class="flex items-center justify-center p-3 border rounded-lg cursor-pointer hover:bg-blue-50 transition-all"><input type="radio" name="p1" value="4" onchange="calculate()" class="mr-2"> <span>Sangat Baik (4)</span></label>
+                        <label class="flex items-center justify-center p-3 border rounded-lg cursor-pointer hover:bg-blue-50 transition-all"><input type="radio" name="p1" value="3" onchange="calculate()" class="mr-2"> <span>Baik (3)</span></label>
+                        <label class="flex items-center justify-center p-3 border rounded-lg cursor-pointer hover:bg-blue-50 transition-all"><input type="radio" name="p1" value="2" onchange="calculate()" class="mr-2"> <span>Cukup (2)</span></label>
+                        <label class="flex items-center justify-center p-3 border rounded-lg cursor-pointer hover:bg-blue-50 transition-all"><input type="radio" name="p1" value="1" onchange="calculate()" class="mr-2"> <span>Kurang (1)</span></label>
+                    </div>
+                </div>
+
+                <!-- Kriteria Ortu 2 -->
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100 hover:border-blue-400 transition-colors">
+                    <div class="flex justify-between items-start mb-4">
+                        <h3 class="text-lg font-bold text-gray-800">2. Pemahaman Sistem Asrama & Sekolah (Bobot: 20%)</h3>
+                        <span class="bg-blue-900 text-white text-xs font-bold px-3 py-1 rounded-full">20%</span>
+                    </div>
+                    <ul class="text-sm text-gray-600 mb-4 space-y-1 list-disc ml-5">
+                        <li>Memahami anak tinggal di asrama (tidak pulang setiap hari).</li>
+                        <li>Mengetahui aturan dasar asrama (disiplin, jadwal, pembinaan karakter).</li>
+                        <li>Siap mengikuti kebijakan sekolah/yayasan.</li>
+                        <li>Tidak memiliki ekspektasi yang bertentangan dengan sistem asrama.</li>
+                    </ul>
+                    <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+                        <label class="flex items-center justify-center p-3 border rounded-lg cursor-pointer hover:bg-blue-50 transition-all"><input type="radio" name="p2" value="4" onchange="calculate()" class="mr-2"> 4</label>
+                        <label class="flex items-center justify-center p-3 border rounded-lg cursor-pointer hover:bg-blue-50 transition-all"><input type="radio" name="p2" value="3" onchange="calculate()" class="mr-2"> 3</label>
+                        <label class="flex items-center justify-center p-3 border rounded-lg cursor-pointer hover:bg-blue-50 transition-all"><input type="radio" name="p2" value="2" onchange="calculate()" class="mr-2"> 2</label>
+                        <label class="flex items-center justify-center p-3 border rounded-lg cursor-pointer hover:bg-blue-50 transition-all"><input type="radio" name="p2" value="1" onchange="calculate()" class="mr-2"> 1</label>
+                    </div>
+                </div>
+
+                <!-- Kriteria Ortu 3 -->
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100 hover:border-blue-400 transition-colors">
+                    <div class="flex justify-between items-start mb-4">
+                        <h3 class="text-lg font-bold text-gray-800">3. Dukungan Keluarga (Bobot: 20%)</h3>
+                        <span class="bg-blue-900 text-white text-xs font-bold px-3 py-1 rounded-full">20%</span>
+                    </div>
+                    <ul class="text-sm text-gray-600 mb-4 space-y-1 list-disc ml-5">
+                        <li>Kesiapan orang tua melepas anak tinggal jauh.</li>
+                        <li>Dukungan emosional kepada anak selama di asrama.</li>
+                        <li>Kesediaan berkomunikasi dengan pihak sekolah secara berkala.</li>
+                        <li>Dukungan keluarga terhadap keputusan anak masuk asrama.</li>
+                    </ul>
+                    <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+                        <label class="flex items-center justify-center p-3 border rounded-lg cursor-pointer hover:bg-blue-50 transition-all"><input type="radio" name="p3" value="4" onchange="calculate()" class="mr-2"> 4</label>
+                        <label class="flex items-center justify-center p-3 border rounded-lg cursor-pointer hover:bg-blue-50 transition-all"><input type="radio" name="p3" value="3" onchange="calculate()" class="mr-2"> 3</label>
+                        <label class="flex items-center justify-center p-3 border rounded-lg cursor-pointer hover:bg-blue-50 transition-all"><input type="radio" name="p3" value="2" onchange="calculate()" class="mr-2"> 2</label>
+                        <label class="flex items-center justify-center p-3 border rounded-lg cursor-pointer hover:bg-blue-50 transition-all"><input type="radio" name="p3" value="1" onchange="calculate()" class="mr-2"> 1</label>
+                    </div>
+                </div>
+
+                <!-- Kriteria Ortu 4 -->
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100 hover:border-blue-400 transition-colors">
+                    <div class="flex justify-between items-start mb-4">
+                        <h3 class="text-lg font-bold text-gray-800">4. Komunikasi & Sikap Orang Tua (Bobot: 20%)</h3>
+                        <span class="bg-blue-900 text-white text-xs font-bold px-3 py-1 rounded-full">20%</span>
+                    </div>
+                    <ul class="text-sm text-gray-600 mb-4 space-y-1 list-disc ml-5">
+                        <li>Terbuka terhadap sistem pembinaan (aturan, disiplin, sanksi).</li>
+                        <li>Menghormati peran guru, pembina asrama, dan yayasan.</li>
+                        <li>Mau bekerja sama jika ada masalah anak.</li>
+                        <li>Tidak mudah menyalahkan sekolah tanpa komunikasi.</li>
+                    </ul>
+                    <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+                        <label class="flex items-center justify-center p-3 border rounded-lg cursor-pointer hover:bg-blue-50 transition-all"><input type="radio" name="p4" value="4" onchange="calculate()" class="mr-2"> 4</label>
+                        <label class="flex items-center justify-center p-3 border rounded-lg cursor-pointer hover:bg-blue-50 transition-all"><input type="radio" name="p4" value="3" onchange="calculate()" class="mr-2"> 3</label>
+                        <label class="flex items-center justify-center p-3 border rounded-lg cursor-pointer hover:bg-blue-50 transition-all"><input type="radio" name="p4" value="2" onchange="calculate()" class="mr-2"> 2</label>
+                        <label class="flex items-center justify-center p-3 border rounded-lg cursor-pointer hover:bg-blue-50 transition-all"><input type="radio" name="p4" value="1" onchange="calculate()" class="mr-2"> 1</label>
+                    </div>
+                </div>
+
+                <!-- Kriteria Ortu 5 -->
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100 hover:border-blue-400 transition-colors">
+                    <div class="flex justify-between items-start mb-4">
+                        <h3 class="text-lg font-bold text-gray-800">5. Kondisi Sosial Ekonomi (Bobot: 10%)</h3>
+                        <span class="bg-blue-900 text-white text-xs font-bold px-3 py-1 rounded-full">10%</span>
+                    </div>
+                    <ul class="text-sm text-gray-600 mb-4 space-y-1 list-disc ml-5">
+                        <li>Kemampuan dasar dalam mendukung kebutuhan anak di asrama.</li>
+                        <li>Stabilitas penghasilan (tetap/tidak tetap).</li>
+                        <li>Kesiapan menerima bantuan atau program subsidi jika tersedia.</li>
+                        <li>Kondisi geografis (jarak, akses pulang, transportasi).</li>
+                    </ul>
+                    <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+                        <label class="flex items-center justify-center p-3 border rounded-lg cursor-pointer hover:bg-blue-50 transition-all"><input type="radio" name="p5" value="4" onchange="calculate()" class="mr-2"> 4</label>
+                        <label class="flex items-center justify-center p-3 border rounded-lg cursor-pointer hover:bg-blue-50 transition-all"><input type="radio" name="p5" value="3" onchange="calculate()" class="mr-2"> 3</label>
+                        <label class="flex items-center justify-center p-3 border rounded-lg cursor-pointer hover:bg-blue-50 transition-all"><input type="radio" name="p5" value="2" onchange="calculate()" class="mr-2"> 2</label>
+                        <label class="flex items-center justify-center p-3 border rounded-lg cursor-pointer hover:bg-blue-50 transition-all"><input type="radio" name="p5" value="1" onchange="calculate()" class="mr-2"> 1</label>
+                    </div>
+                </div>
+            </div>
+
+            <!-- SEKSI B: SISWA -->
+            <div id="sectionStudent" class="hidden space-y-6">
+                <div class="bg-green-50 p-4 rounded-lg border-l-4 border-green-700 mb-4">
+                    <h2 class="text-xl font-black text-green-800 uppercase">B. ASPEK & KRITERIA PENILAIAN CALON SISWA</h2>
+                </div>
+
+                <!-- Kriteria Siswa 1 -->
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100 hover:border-green-400 transition-colors">
+                    <div class="flex justify-between items-start mb-4">
+                        <h3 class="text-lg font-bold text-gray-800">1. Motivasi & Komitmen Belajar (Bobot: 20%)</h3>
+                        <span class="bg-green-700 text-white text-xs font-bold px-3 py-1 rounded-full">20%</span>
+                    </div>
+                    <ul class="text-sm text-gray-600 mb-4 space-y-1 list-disc ml-5">
+                        <li>Alasan ingin masuk sekolah (bukan sekadar ikut orang tua).</li>
+                        <li>Keinginan melanjutkan hingga SMK di yayasan.</li>
+                        <li>Semangat belajar dan mencoba hal baru.</li>
+                        <li>Sikap terhadap pentingnya pendidikan.</li>
+                    </ul>
+                    <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+                        <label class="p-3 border rounded-lg text-center cursor-pointer hover:bg-green-50 transition-all"><input type="radio" name="s1" value="4" onchange="calculate()"> 4</label>
+                        <label class="p-3 border rounded-lg text-center cursor-pointer hover:bg-green-50 transition-all"><input type="radio" name="s1" value="3" onchange="calculate()"> 3</label>
+                        <label class="p-3 border rounded-lg text-center cursor-pointer hover:bg-green-50 transition-all"><input type="radio" name="s1" value="2" onchange="calculate()"> 2</label>
+                        <label class="p-3 border rounded-lg text-center cursor-pointer hover:bg-green-50 transition-all"><input type="radio" name="s1" value="1" onchange="calculate()"> 1</label>
+                    </div>
+                </div>
+
+                <!-- Kriteria Siswa 2 -->
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100 hover:border-green-400 transition-colors">
+                    <div class="flex justify-between items-start mb-4">
+                        <h3 class="text-lg font-bold text-gray-800">2. Kesiapan Tinggal di Asrama (Bobot: 20%)</h3>
+                        <span class="bg-green-700 text-white text-xs font-bold px-3 py-1 rounded-full">20%</span>
+                    </div>
+                    <ul class="text-sm text-gray-600 mb-4 space-y-1 list-disc ml-5">
+                        <li>Kesiapan tinggal jauh dari orang tua.</li>
+                        <li>Respon saat ditanya tentang kehidupan asrama.</li>
+                        <li>Sikap terhadap aturan (jadwal, disiplin, kegiatan harian).</li>
+                        <li>Ketahanan emosional (tidak mudah menyerah).</li>
+                    </ul>
+                    <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+                        <label class="p-3 border rounded-lg text-center cursor-pointer hover:bg-green-50 transition-all"><input type="radio" name="s2" value="4" onchange="calculate()"> 4</label>
+                        <label class="p-3 border rounded-lg text-center cursor-pointer hover:bg-green-50 transition-all"><input type="radio" name="s2" value="3" onchange="calculate()"> 3</label>
+                        <label class="p-3 border rounded-lg text-center cursor-pointer hover:bg-green-50 transition-all"><input type="radio" name="s2" value="2" onchange="calculate()"> 2</label>
+                        <label class="p-3 border rounded-lg text-center cursor-pointer hover:bg-green-50 transition-all"><input type="radio" name="s2" value="1" onchange="calculate()"> 1</label>
+                    </div>
+                </div>
+
+                <!-- Kriteria Siswa 3 -->
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100 hover:border-green-400 transition-colors">
+                    <div class="flex justify-between items-start mb-4">
+                        <h3 class="text-lg font-bold text-gray-800">3. Kemandirian (Bobot: 15%)</h3>
+                        <span class="bg-green-700 text-white text-xs font-bold px-3 py-1 rounded-full">15%</span>
+                    </div>
+                    <ul class="text-sm text-gray-600 mb-4 space-y-1 list-disc ml-5">
+                        <li>Mampu mengurus diri sendiri (makan, mandi, merapikan barang).</li>
+                        <li>Tidak terlalu bergantung pada orang tua.</li>
+                        <li>Pengalaman melakukan aktivitas sendiri.</li>
+                        <li>Tanggung jawab terhadap tugas sederhana.</li>
+                    </ul>
+                    <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+                        <label class="p-3 border rounded-lg text-center cursor-pointer hover:bg-green-50 transition-all"><input type="radio" name="s3" value="4" onchange="calculate()"> 4</label>
+                        <label class="p-3 border rounded-lg text-center cursor-pointer hover:bg-green-50 transition-all"><input type="radio" name="s3" value="3" onchange="calculate()"> 3</label>
+                        <label class="p-3 border rounded-lg text-center cursor-pointer hover:bg-green-50 transition-all"><input type="radio" name="s3" value="2" onchange="calculate()"> 2</label>
+                        <label class="p-3 border rounded-lg text-center cursor-pointer hover:bg-green-50 transition-all"><input type="radio" name="s3" value="1" onchange="calculate()"> 1</label>
+                    </div>
+                </div>
+
+                <!-- Kriteria Siswa 4 -->
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100 hover:border-green-400 transition-colors">
+                    <div class="flex justify-between items-start mb-4">
+                        <h3 class="text-lg font-bold text-gray-800">4. Sikap & Karakter (Bobot: 15%)</h3>
+                        <span class="bg-green-700 text-white text-xs font-bold px-3 py-1 rounded-full">15%</span>
+                    </div>
+                    <ul class="text-sm text-gray-600 mb-4 space-y-1 list-disc ml-5">
+                        <li>Sopan santun saat wawancara.</li>
+                        <li>Kejujuran dalam menjawab.</li>
+                        <li>Sikap hormat kepada guru/orang dewasa.</li>
+                        <li>Kemauan mengikuti aturan.</li>
+                    </ul>
+                    <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+                        <label class="p-3 border rounded-lg text-center cursor-pointer hover:bg-green-50 transition-all"><input type="radio" name="s4" value="4" onchange="calculate()"> 4</label>
+                        <label class="p-3 border rounded-lg text-center cursor-pointer hover:bg-green-50 transition-all"><input type="radio" name="s4" value="3" onchange="calculate()"> 3</label>
+                        <label class="p-3 border rounded-lg text-center cursor-pointer hover:bg-green-50 transition-all"><input type="radio" name="s4" value="2" onchange="calculate()"> 2</label>
+                        <label class="p-3 border rounded-lg text-center cursor-pointer hover:bg-green-50 transition-all"><input type="radio" name="s4" value="1" onchange="calculate()"> 1</label>
+                    </div>
+                </div>
+
+                <!-- Kriteria Siswa 5 -->
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100 hover:border-green-400 transition-colors">
+                    <div class="flex justify-between items-start mb-4">
+                        <h3 class="text-lg font-bold text-gray-800">5. Kemampuan Sosial & Adaptasi (Bobot: 10%)</h3>
+                        <span class="bg-green-700 text-white text-xs font-bold px-3 py-1 rounded-full">10%</span>
+                    </div>
+                    <ul class="text-sm text-gray-600 mb-4 space-y-1 list-disc ml-5">
+                        <li>Kemampuan berinteraksi dengan orang lain.</li>
+                        <li>Kerja sama dengan teman.</li>
+                        <li>Tidak mudah konflik.</li>
+                        <li>Kesiapan hidup bersama dalam asrama.</li>
+                    </ul>
+                    <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+                        <label class="p-3 border rounded-lg text-center cursor-pointer hover:bg-green-50 transition-all"><input type="radio" name="s5" value="4" onchange="calculate()"> 4</label>
+                        <label class="p-3 border rounded-lg text-center cursor-pointer hover:bg-green-50 transition-all"><input type="radio" name="s5" value="3" onchange="calculate()"> 3</label>
+                        <label class="p-3 border rounded-lg text-center cursor-pointer hover:bg-green-50 transition-all"><input type="radio" name="s5" value="2" onchange="calculate()"> 2</label>
+                        <label class="p-3 border rounded-lg text-center cursor-pointer hover:bg-green-50 transition-all"><input type="radio" name="s5" value="1" onchange="calculate()"> 1</label>
+                    </div>
+                </div>
+
+                <!-- Kriteria Siswa 6 -->
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100 hover:border-green-400 transition-colors">
+                    <div class="flex justify-between items-start mb-4">
+                        <h3 class="text-lg font-bold text-gray-800">6. Kemampuan Dasar Akademik (Bobot: 10%)</h3>
+                        <span class="bg-green-700 text-white text-xs font-bold px-3 py-1 rounded-full">10%</span>
+                    </div>
+                    <ul class="text-sm text-gray-600 mb-4 space-y-1 list-disc ml-5">
+                        <li>Kemampuan membaca, menulis, dan berhitung dasar.</li>
+                        <li>Pemahaman sederhana terhadap pelajaran.</li>
+                        <li>Kemauan belajar (lebih penting dari nilai tinggi).</li>
+                    </ul>
+                    <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+                        <label class="p-3 border rounded-lg text-center cursor-pointer hover:bg-green-50 transition-all"><input type="radio" name="s6" value="4" onchange="calculate()"> 4</label>
+                        <label class="p-3 border rounded-lg text-center cursor-pointer hover:bg-green-50 transition-all"><input type="radio" name="s6" value="3" onchange="calculate()"> 3</label>
+                        <label class="p-3 border rounded-lg text-center cursor-pointer hover:bg-green-50 transition-all"><input type="radio" name="s6" value="2" onchange="calculate()"> 2</label>
+                        <label class="p-3 border rounded-lg text-center cursor-pointer hover:bg-green-50 transition-all"><input type="radio" name="s6" value="1" onchange="calculate()"> 1</label>
+                    </div>
+                </div>
+
+                <!-- Kriteria Siswa 7 -->
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100 hover:border-green-400 transition-colors">
+                    <div class="flex justify-between items-start mb-4">
+                        <h3 class="text-lg font-bold text-gray-800">7. Ketahanan Mental & Disiplin (Bobot: 10%)</h3>
+                        <span class="bg-green-700 text-white text-xs font-bold px-3 py-1 rounded-full">10%</span>
+                    </div>
+                    <ul class="text-sm text-gray-600 mb-4 space-y-1 list-disc ml-5">
+                        <li>Tidak mudah menyerah saat menghadapi kesulitan.</li>
+                        <li>Mampu mengikuti aturan dan jadwal.</li>
+                        <li>Respon terhadap tekanan ringan.</li>
+                        <li>Konsistensi sikap selama wawancara.</li>
+                    </ul>
+                    <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+                        <label class="p-3 border rounded-lg text-center cursor-pointer hover:bg-green-50 transition-all"><input type="radio" name="s7" value="4" onchange="calculate()"> 4</label>
+                        <label class="p-3 border rounded-lg text-center cursor-pointer hover:bg-green-50 transition-all"><input type="radio" name="s7" value="3" onchange="calculate()"> 3</label>
+                        <label class="p-3 border rounded-lg text-center cursor-pointer hover:bg-green-50 transition-all"><input type="radio" name="s7" value="2" onchange="calculate()"> 2</label>
+                        <label class="p-3 border rounded-lg text-center cursor-pointer hover:bg-green-50 transition-all"><input type="radio" name="s7" value="1" onchange="calculate()"> 1</label>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Notes Section -->
+            <div class="mt-8 bg-white p-6 rounded-xl shadow-sm border border-gray-100 no-print">
+                <label class="block text-lg font-bold text-gray-800 mb-2">Catatan Tambahan Pewawancara:</label>
+                <textarea id="notes" rows="4" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" placeholder="Tuliskan temuan penting..."></textarea>
+            </div>
+        </form>
+
+        <!-- Summary & Score Sticky Bar -->
+        <div class="mt-8 sticky bottom-4 z-10 no-print">
+            <div class="bg-blue-900 text-white p-6 rounded-2xl shadow-2xl flex flex-col md:flex-row justify-between items-center gap-6 border-4 border-white">
+                <div class="flex gap-8 text-center">
+                    <div>
+                        <p class="text-blue-200 text-xs uppercase font-bold tracking-wider">Skor Ortu</p>
+                        <p id="parentFinal" class="text-3xl font-black">0.00</p>
+                    </div>
+                    <div>
+                        <p class="text-green-200 text-xs uppercase font-bold tracking-wider">Skor Siswa</p>
+                        <p id="studentFinal" class="text-3xl font-black">0.00</p>
+                    </div>
+                    <div class="border-l border-blue-700 pl-8 text-center">
+                        <p class="text-yellow-200 text-xs uppercase font-bold tracking-wider">Total</p>
+                        <p id="totalFinal" class="text-4xl font-black text-yellow-400">0.00</p>
+                    </div>
+                </div>
+                <div class="flex flex-wrap gap-2 justify-center">
+                    <button onclick="saveDraft()" class="px-4 py-2 bg-blue-700 hover:bg-blue-600 rounded-lg font-bold text-sm border border-blue-500 transition-all">Simpan Draf</button>
+                    <button onclick="showDraftModal()" class="px-4 py-2 bg-blue-600 hover:bg-blue-500 rounded-lg font-bold text-sm border border-blue-400 transition-all">Panggil Draf</button>
+                    <button onclick="openResetConfirm()" class="px-4 py-2 bg-red-800 hover:bg-red-700 rounded-lg font-bold text-sm border border-red-600 transition-all">Reset</button>
+                    <button onclick="handleSubmit()" id="btnSubmit" class="px-6 py-3 bg-yellow-500 hover:bg-yellow-400 text-blue-900 rounded-lg font-bold shadow-lg transform hover:scale-105 transition-all text-sm">Selesai & Kirim Data</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Print Version (Hidden in UI) -->
+        <div class="print-only mt-10 p-6 border-2 border-black rounded text-sm">
+            <h2 class="text-xl font-bold text-center border-b-2 border-black pb-2 mb-4 uppercase">Hasil Penilaian Wawancara PPDB</h2>
+            <div class="grid grid-cols-2 gap-4 mb-4">
+                <p><strong>Nama Siswa:</strong> <span id="printStudentName"></span></p>
+                <p><strong>Pewawancara:</strong> <span id="printInterviewerName"></span></p>
+                <p><strong>Tanggal Wawancara:</strong> <span id="printDate"></span></p>
+            </div>
+            <table class="w-full border-collapse border border-black mb-4">
+                <thead>
+                    <tr class="bg-gray-100">
+                        <th class="border border-black p-2 text-left">Kategori Penilaian</th>
+                        <th class="border border-black p-2 text-center">Skor Akhir (1-4)</th>
+                        <th class="border border-black p-2 text-left">Keterangan Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td class="border border-black p-2 font-bold italic">A. Penilaian Orang Tua</td>
+                        <td id="printParentScore" class="border border-black p-2 text-center text-xl"></td>
+                        <td id="printParentStatus" class="border border-black p-2 font-medium"></td>
+                    </tr>
+                    <tr>
+                        <td class="border border-black p-2 font-bold italic">B. Penilaian Calon Siswa</td>
+                        <td id="printStudentScore" class="border border-black p-2 text-center text-xl"></td>
+                        <td id="printStudentStatus" class="border border-black p-2 font-medium"></td>
+                    </tr>
+                    <tr class="bg-gray-100 font-bold">
+                        <td class="border border-black p-2 text-right">RATA-RATA KOMBINASI</td>
+                        <td id="printTotalScore" class="border border-black p-2 text-center text-2xl"></td>
+                        <td id="printTotalStatus" class="border border-black p-2 text-lg"></td>
+                    </tr>
+                </tbody>
+            </table>
+            <div class="border border-black p-4 min-h-[120px] mb-8">
+                <strong>Catatan Pewawancara:</strong>
+                <p id="printNotes" class="mt-2 italic"></p>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        const WEB_APP_URL = "https://script.google.com/macros/s/AKfycbxWHCGSnjgSdC6JDHuquxW4MmqComzrWxBfl07lMNmXVmoF0bjGndFlEirlqWTuNnJ-bg/exec"; 
+        const DRIVE_FOLDER_URL = "https://drive.google.com/drive/folders/1SkPTq3ROfhy_ny-ad0BEEvbiLMlaqkGK?usp=sharing";
+
+        function openDriveFolder() { window.open(DRIVE_FOLDER_URL, '_blank'); }
+
+        function switchTab(tab) {
+            const secParent = document.getElementById('sectionParent'), secStudent = document.getElementById('sectionStudent');
+            const btnParent = document.getElementById('btnTabParent'), btnStudent = document.getElementById('btnTabStudent');
+            if (tab === 'parent') {
+                secParent.classList.remove('hidden'); secStudent.classList.add('hidden');
+                btnParent.className = 'flex-1 py-4 px-4 rounded-xl font-bold bg-blue-900 text-white shadow-lg';
+                btnStudent.className = 'flex-1 py-4 px-4 rounded-xl font-bold bg-white text-blue-900 border-2 border-blue-900 hover:bg-blue-50';
+            } else {
+                secParent.classList.add('hidden'); secStudent.classList.remove('hidden');
+                btnParent.className = 'flex-1 py-4 px-4 rounded-xl font-bold bg-white text-blue-900 border-2 border-blue-900 hover:bg-blue-50';
+                btnStudent.className = 'flex-1 py-4 px-4 rounded-xl font-bold bg-green-700 text-white shadow-lg';
+            }
+        }
+
+        function getVal(name) {
+            const rads = document.getElementsByName(name);
+            for (let r of rads) { if (r.checked) return parseInt(r.value); }
+            return 0;
+        }
+
+        function setVal(name, value) {
+            const rads = document.getElementsByName(name);
+            for (let r of rads) { if (parseInt(r.value) === value) { r.checked = true; return; } }
+        }
+
+        function calculate() {
+            const sc = {
+                p1: getVal('p1'), p2: getVal('p2'), p3: getVal('p3'), p4: getVal('p4'), p5: getVal('p5'),
+                s1: getVal('s1'), s2: getVal('s2'), s3: getVal('s3'), s4: getVal('s4'), s5: getVal('s5'), s6: getVal('s6'), s7: getVal('s7')
+            };
+            const pTot = (sc.p1 * 0.3) + (sc.p2 * 0.2) + (sc.p3 * 0.2) + (sc.p4 * 0.2) + (sc.p5 * 0.1);
+            const sTot = (sc.s1 * 0.2) + (sc.s2 * 0.2) + (sc.s3 * 0.15) + (sc.s4 * 0.15) + (sc.s5 * 0.1) + (sc.s6 * 0.1) + (sc.s7 * 0.1);
+            const final = (pTot + sTot) / 2;
+
+            document.getElementById('parentFinal').innerText = pTot.toFixed(2);
+            document.getElementById('studentFinal').innerText = sTot.toFixed(2);
+            document.getElementById('totalFinal').innerText = final.toFixed(2);
+
+            const getSt = v => v >= 3.5 ? "Sangat Baik" : v >= 2.8 ? "Baik" : v >= 2.0 ? "Cukup" : "Kurang";
+            
+            document.getElementById('printStudentName').innerText = document.getElementById('studentName').value || "-";
+            document.getElementById('printInterviewerName').innerText = document.getElementById('interviewerName').value || "-";
+            document.getElementById('printDate').innerText = new Date().toLocaleDateString('id-ID', {day:'numeric', month:'long', year:'numeric'});
+            document.getElementById('printParentScore').innerText = pTot.toFixed(2);
+            document.getElementById('printStudentScore').innerText = sTot.toFixed(2);
+            document.getElementById('printTotalScore').innerText = final.toFixed(2);
+            document.getElementById('printParentStatus').innerText = getSt(pTot);
+            document.getElementById('printStudentStatus').innerText = getSt(sTot);
+            document.getElementById('printTotalStatus').innerText = getSt(final);
+            document.getElementById('printNotes').innerText = document.getElementById('notes').value;
+
+            return {
+                studentName: document.getElementById('studentName').value, interviewerName: document.getElementById('interviewerName').value,
+                parentTotal: pTot.toFixed(2), studentTotal: sTot.toFixed(2), finalScore: final.toFixed(2),
+                status: getSt(final), notes: document.getElementById('notes').value, ...sc
+            };
+        }
+
+        // --- MANAJEMEN DRAF ---
+        function saveDraft() {
+            const data = calculate();
+            if (!data.studentName) return alert("Isi Nama Siswa untuk simpan draf.");
+            let drafts = JSON.parse(localStorage.getItem('ppdb_drafts') || '[]');
+            const idx = drafts.findIndex(d => d.studentName.toLowerCase() === data.studentName.toLowerCase());
+            const draft = { ...data, id: Date.now(), date: new Date().toLocaleString('id-ID') };
+            if (idx > -1) drafts[idx] = draft; else drafts.push(draft);
+            localStorage.setItem('ppdb_drafts', JSON.stringify(drafts));
+            alert("Draf '" + data.studentName + "' disimpan.");
+        }
+
+        function showDraftModal() {
+            const list = document.getElementById('draftList');
+            const drafts = JSON.parse(localStorage.getItem('ppdb_drafts') || '[]');
+            list.innerHTML = drafts.length === 0 ? '<p class="text-center opacity-50 italic">Tidak ada draf.</p>' : '';
+            [...drafts].reverse().forEach(d => {
+                const div = document.createElement('div');
+                div.className = "p-4 border rounded-xl flex justify-between items-center hover:bg-gray-50 bg-white shadow-sm";
+                div.innerHTML = `<div><h4 class="font-bold text-blue-900">${d.studentName}</h4><p class="text-[10px] opacity-50">${d.date}</p></div>
+                                 <div class="flex gap-2">
+                                     <button onclick="loadDraft(${d.id})" class="bg-blue-900 text-white px-3 py-1 rounded-lg text-xs font-bold">Muat</button>
+                                     <button onclick="deleteDraft(${d.id})" class="bg-red-100 text-red-600 px-3 py-1 rounded-lg text-xs font-bold hover:bg-red-200">Hapus</button>
+                                 </div>`;
+                list.appendChild(div);
+            });
+            document.getElementById('draftModal').style.display = 'flex';
+        }
+
+        function deleteDraft(id) {
+            if (window.confirm("Hapus draf ini secara permanen?")) {
+                let drafts = JSON.parse(localStorage.getItem('ppdb_drafts') || '[]');
+                const filtered = drafts.filter(x => String(x.id) !== String(id));
+                localStorage.setItem('ppdb_drafts', JSON.stringify(filtered));
+                showDraftModal();
+            }
+        }
+
+        function closeDraftModal() { document.getElementById('draftModal').style.display = 'none'; }
+
+        function loadDraft(id) {
+            const drafts = JSON.parse(localStorage.getItem('ppdb_drafts') || '[]');
+            const d = drafts.find(x => String(x.id) === String(id));
+            if (d) {
+                document.getElementById('studentName').value = d.studentName;
+                document.getElementById('interviewerName').value = d.interviewerName;
+                document.getElementById('notes').value = d.notes;
+                ['p1','p2','p3','p4','p5','s1','s2','s3','s4','s5','s6','s7'].forEach(key => setVal(key, d[key]));
+                calculate(); closeDraftModal();
+            }
+        }
+
+        // --- MANAJEMEN RESET ---
+        function openResetConfirm() { document.getElementById('confirmModal').style.display = 'flex'; }
+        function closeConfirmModal() { document.getElementById('confirmModal').style.display = 'none'; }
+        function executeReset() {
+            document.getElementById('ppdbForm').reset();
+            document.getElementById('studentName').value = "";
+            document.getElementById('interviewerName').value = "";
+            calculate(); closeConfirmModal(); switchTab('parent');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        // --- SUBMIT ---
+        async function handleSubmit() {
+            const data = calculate();
+            if (!data.studentName || !data.interviewerName) return alert("Lengkapi data!");
+            document.getElementById('loadingOverlay').style.display = 'flex';
+            try {
+                await fetch(WEB_APP_URL, { method: "POST", mode: "no-cors", body: JSON.stringify(data) });
+                let drafts = JSON.parse(localStorage.getItem('ppdb_drafts') || '[]');
+                localStorage.setItem('ppdb_drafts', JSON.stringify(drafts.filter(x => x.studentName.toLowerCase() !== data.studentName.toLowerCase())));
+                setTimeout(() => { 
+                    document.getElementById('loadingOverlay').style.display = 'none'; 
+                    alert("Data berhasil dikirim ke Cloud!");
+                }, 1500);
+            } catch (e) {
+                document.getElementById('loadingOverlay').style.display = 'none'; 
+                alert("Terjadi kesalahan saat mengirim data.");
+            }
+        }
+
+        window.onload = calculate;
+    </script>
+</body>
+</html>
